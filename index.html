@@ -5,13 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mon site IA</title>
 <style>
-body{font-family:sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh;background:#f4f4f6;color:#111}
-header{padding:12px;font-weight:bold}
-#chat{flex:1;overflow-y:auto;padding:12px}
-p{padding:10px 14px;border-radius:14px;background:#fff;white-space:pre-wrap}
-p.moi{background:#cfe3ff}
+:root{color-scheme:light dark;--fond:#f4f4f6;--texte:#111;--ia:#fff;--champ:#fff;--bord:#d5d5da}
+@media (prefers-color-scheme:dark){:root{--fond:#0f1013;--texte:#f2f2f4;--ia:#23252b;--champ:#1a1c21;--bord:#393c44}}
+body{font-family:-apple-system,sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh;background:var(--fond);color:var(--texte)}
+header{padding:12px;font-weight:bold;text-align:center}
+#chat{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+p{margin:0;padding:10px 14px;border-radius:18px;max-width:80%;align-self:flex-start;background:var(--ia);white-space:pre-wrap;overflow-wrap:anywhere}
+p.moi{align-self:flex-end;background:#0a7aff;color:#fff}
+.points{display:flex;gap:5px;padding:6px 0}
+.points i{width:8px;height:8px;border-radius:50%;background:currentColor;animation:saut 1.2s infinite ease-in-out}
+.points i:nth-child(2){animation-delay:.15s}
+.points i:nth-child(3){animation-delay:.3s}
+@keyframes saut{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-6px);opacity:1}}
 form{display:flex;gap:8px;padding:10px}
-input{flex:1;min-width:0;font-size:16px;padding:10px}
+input{flex:1;min-width:0;font-size:16px;padding:12px 16px;border-radius:22px;border:1px solid var(--bord);background:var(--champ);color:var(--texte)}
+button{border:0;border-radius:22px;padding:0 18px;background:#0a7aff;color:#fff;font-size:16px}
+button:disabled{opacity:.4}
 </style>
 </head>
 <body>
@@ -20,7 +29,28 @@ input{flex:1;min-width:0;font-size:16px;padding:10px}
 <form id="f"><input id="q" autocomplete="off" placeholder="Votre question"><button id="b" disabled>Envoyer</button></form>
 <script type="module">
 const $ = id => document.getElementById(id);
-const messages = [{role:"system", content:"Tu es une assistante utile et honnête. Réponds en français."}];
+const messages = [{role:"system", content:"You are a friendly, honest assistant. Talk naturally, like in a real conversation, with short clear answers. Always reply in the language of the user's latest message."}];
+let langue = "French";
+const mots = {
+  French:"je tu il elle nous vous est suis es les des une et pas que qui quoi comment pourquoi bonjour salut merci moi toi mon ça avec pour veux peux fais",
+  English:"i you he she we they is am are the and not what who how why hello hi thanks my me your with for want can do please",
+  Spanish:"yo tú él es soy eres los las una y qué quién cómo por hola gracias mi con para quiero puedes estás",
+  German:"ich du er sie wir ist bin bist der die das und nicht was wer wie warum hallo danke mein mit für kannst",
+  Italian:"io lui lei sono sei gli che chi come perché ciao grazie mio con voglio puoi stai",
+  Portuguese:"eu você ele ela sou és os uma não quem como olá oi obrigado meu com quero pode está"
+};
+function detecter(t){
+  const scripts = [[/[\u3040-\u30ff]/,"Japanese"],[/[\uac00-\ud7af]/,"Korean"],[/[\u4e00-\u9fff]/,"Chinese"],[/[\u0600-\u06ff]/,"Arabic"],[/[\u0400-\u04ff]/,"Russian"],[/[\u0900-\u097f]/,"Hindi"]];
+  for (const [r,n] of scripts) if (r.test(t)) return n;
+  const liste = t.toLowerCase().match(/\p{L}+/gu) || [];
+  let nom = null, max = 0;
+  for (const [n,v] of Object.entries(mots)) {
+    const set = new Set(v.split(" "));
+    const c = liste.filter(m => set.has(m)).length;
+    if (c > max) { max = c; nom = n; }
+  }
+  return nom;
+}
 let moteur;
 function dire(t, moi){const p=document.createElement("p");p.textContent=t;if(moi)p.className="moi";$("chat").appendChild(p);p.scrollIntoView();return p;}
 async function demarrer(){
@@ -43,11 +73,17 @@ $("f").onsubmit = async e => {
   if (!t || $("b").disabled) return;
   $("q").value = ""; $("b").disabled = true;
   dire(t, true); messages.push({role:"user", content:t});
-  const p = dire("...");
+  const p = dire("");
+  p.innerHTML = '<span class="points" aria-label="..."><i></i><i></i><i></i></span>';
+  const trouvee = detecter(t);
+  if (trouvee) langue = trouvee;
+  const consigne = trouvee ? "Reply only in " + langue + "." : "Reply in the same language as this message.";
+  const envoi = [...messages.slice(0,-1), {role:"user", content: t + "\n\n(" + consigne + ")"}];
   try {
-    const flux = await moteur.chat.completions.create({messages, stream:true, max_tokens:500});
+    const flux = await moteur.chat.completions.create({messages:envoi, stream:true, max_tokens:500, temperature:0.7});
     let r = "";
-    for await (const m of flux) { r += m.choices[0]?.delta?.content || ""; p.textContent = r; }
+    for await (const m of flux) { r += m.choices[0]?.delta?.content || ""; if (r) { p.textContent = r; p.scrollIntoView({block:"end"}); } }
+    if (!r) p.textContent = "…";
     messages.push({role:"assistant", content:r});
   } catch (err) { p.textContent = "Erreur : " + err.message; messages.pop(); }
   $("b").disabled = false;
