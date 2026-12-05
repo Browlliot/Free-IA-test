@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon site IA</title>
+<style>
+body{font-family:sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh;background:#f4f4f6;color:#111}
+header{padding:12px;font-weight:bold}
+#chat{flex:1;overflow-y:auto;padding:12px}
+p{padding:10px 14px;border-radius:14px;background:#fff;white-space:pre-wrap}
+p.moi{background:#cfe3ff}
+form{display:flex;gap:8px;padding:10px}
+input{flex:1;min-width:0;font-size:16px;padding:10px}
+</style>
+</head>
+<body>
+<header id="etat">Chargement...</header>
+<div id="chat"></div>
+<form id="f"><input id="q" autocomplete="off" placeholder="Votre question"><button id="b" disabled>Envoyer</button></form>
+<script type="module">
+const $ = id => document.getElementById(id);
+const messages = [{role:"system", content:"Tu es une assistante utile et honnête. Réponds en français."}];
+let moteur;
+function dire(t, moi){const p=document.createElement("p");p.textContent=t;if(moi)p.className="moi";$("chat").appendChild(p);p.scrollIntoView();return p;}
+async function demarrer(){
+  try {
+    if (!navigator.gpu) throw new Error("ce navigateur ne prend pas en charge WebGPU");
+    if ("serviceWorker" in navigator) {
+      await navigator.serviceWorker.register("sw.js");
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise(r => navigator.serviceWorker.addEventListener("controllerchange", r, {once:true}));
+    }
+    const webllm = await import("https://esm.run/@mlc-ai/web-llm");
+    moteur = await webllm.CreateMLCEngine("Llama-3.2-1B-Instruct-q4f16_1-MLC", {initProgressCallback: p => $("etat").textContent = p.text});
+    $("etat").textContent = "IA prête";
+    $("b").disabled = false;
+  } catch (e) { $("etat").textContent = "Erreur : " + e.message; }
+}
+$("f").onsubmit = async e => {
+  e.preventDefault();
+  const t = $("q").value.trim();
+  if (!t || $("b").disabled) return;
+  $("q").value = ""; $("b").disabled = true;
+  dire(t, true); messages.push({role:"user", content:t});
+  const p = dire("...");
+  try {
+    const flux = await moteur.chat.completions.create({messages, stream:true, max_tokens:500});
+    let r = "";
+    for await (const m of flux) { r += m.choices[0]?.delta?.content || ""; p.textContent = r; }
+    messages.push({role:"assistant", content:r});
+  } catch (err) { p.textContent = "Erreur : " + err.message; messages.pop(); }
+  $("b").disabled = false;
+};
+demarrer();
+</script>
+</body>
+</html>
